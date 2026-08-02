@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OSINT Subdomain Recon | SOC Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #0d1117; color: #c9d1d9; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .navbar { background-color: #161b22; border-bottom: 1px solid #30363d; }
+        .card { background-color: #161b22; border: 1px solid #30363d; border-radius: 8px; }
+        .form-control { background-color: #0d1117; border: 1px solid #30363d; color: #c9d1d9; }
+        .form-control:focus { background-color: #0d1117; color: #fff; border-color: #58a6ff; }
+        .table-dark { background-color: #161b22; }
+        .table-dark th { border-color: #30363d; color: #8b949e; }
+        .table-dark td { border-color: #30363d; vertical-align: middle; }
+        .stat-card { border-left: 4px solid #58a6ff; }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar navbar-dark mb-4">
+        <div class="container-fluid px-4">
+            <span class="navbar-brand mb-0 h1">
+                <i class="fa-solid fa-network-wired text-info me-2"></i>
+                OSINT Subdomain Discovery & Recon Engine
+            </span>
+            <span class="badge bg-outline-info border border-info text-info">Passive + Active Recon</span>
+        </div>
+    </nav>
+
+    <div class="container-fluid px-4">
+        <div class="row g-4">
+            <!-- Controls -->
+            <div class="col-lg-4">
+                <div class="card p-4">
+                    <h5 class="card-title mb-3"><i class="fa-solid fa-satellite-dish me-2 text-primary"></i>Target Recon Config</h5>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Target Domain</label>
+                        <input type="text" id="targetDomain" class="form-control" value="vulnweb.com" placeholder="example.com">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Resolver Threads</label>
+                        <input type="number" id="threads" class="form-control" value="20" min="5" max="50">
+                    </div>
+
+                    <div class="alert alert-dark border-secondary p-2 mb-3 small">
+                        <i class="fa-solid fa-circle-info text-info me-1"></i> Queries CRT.sh CT Logs passively & active-checks DNS records.
+                    </div>
+
+                    <button id="scanBtn" class="btn btn-primary w-100 py-2 fw-bold" onclick="startScan()">
+                        <i class="fa-solid fa-radar me-2"></i>Discover Subdomains
+                    </button>
+                </div>
+            </div>
+
+            <!-- Results -->
+            <div class="col-lg-8">
+                <div class="row g-3 mb-4">
+                    <div class="col-md-4">
+                        <div class="card p-3 stat-card">
+                            <div class="text-secondary small">Total Discovered</div>
+                            <div class="h3 mb-0" id="statTotal">0</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card p-3 stat-card" style="border-left-color: #238636;">
+                            <div class="text-secondary small">Active / Live Host IPs</div>
+                            <div class="h3 mb-0 text-success" id="statLive">0</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card p-3 stat-card" style="border-left-color: #d29922;">
+                            <div class="text-secondary small">Duration</div>
+                            <div class="h3 mb-0 text-warning" id="statTime">0.0s</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="card-title mb-0"><i class="fa-solid fa-list-ul me-2 text-success"></i>Discovered Subdomains</h5>
+                        <div id="loadingSpinner" class="spinner-border spinner-border-sm text-info d-none"></div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-dark table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Subdomain</th>
+                                    <th>IP Address</th>
+                                    <th>DNS Status</th>
+                                    <th>HTTP Code</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="resultsBody">
+                                <tr>
+                                    <td colspan="5" class="text-center text-muted py-4">Enter domain and click Discover Subdomains.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function startScan() {
+            const domain = document.getElementById("targetDomain").value;
+            const threads = document.getElementById("threads").value;
+            const scanBtn = document.getElementById("scanBtn");
+            const spinner = document.getElementById("loadingSpinner");
+            const tbody = document.getElementById("resultsBody");
+
+            if (!domain) {
+                alert("Please enter a target domain!");
+                return;
+            }
+
+            scanBtn.disabled = true;
+            scanBtn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin me-2"></i>Gathering OSINT...`;
+            spinner.classList.remove("d-none");
+            tbody.innerHTML = `<tr><td colspan="5" class="text-center text-info py-4"><i class="fa-solid fa-radar fa-spin me-2"></i>Fetching CRT.sh logs & Resolving DNS records...</td></tr>`;
+
+            try {
+                const response = await fetch("/api/scan", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ domain, threads })
+                });
+
+                const data = await response.json();
+
+                document.getElementById("statTotal").innerText = data.total_found || 0;
+                document.getElementById("statLive").innerText = data.live_count || 0;
+                document.getElementById("statTime").innerText = (data.elapsed_seconds || 0) + "s";
+
+                tbody.innerHTML = "";
+                if (data.results && data.results.length > 0) {
+                    data.results.forEach(item => {
+                        const statusBadge = item.is_live 
+                            ? `<span class="badge bg-success">LIVE</span>` 
+                            : `<span class="badge bg-secondary">INACTIVE</span>`;
+                        
+                        const httpBadge = item.status_code !== "N/A" 
+                            ? `<span class="badge bg-info text-dark">${item.status_code}</span>` 
+                            : `-`;
+
+                        tbody.innerHTML += `
+                            <tr>
+                                <td class="fw-bold text-light">${item.subdomain}</td>
+                                <td><code>${item.ip}</code></td>
+                                <td>${statusBadge}</td>
+                                <td>${httpBadge}</td>
+                                <td>
+                                    ${item.is_live ? `<a href="http://${item.subdomain}" target="_blank" class="btn btn-sm btn-outline-info"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : `-`}
+                                </td>
+                            </tr>
+                        `;
+                    });
+                } else {
+                    tbody.innerHTML = `<tr><td colspan="5" class="text-center text-warning py-4">No subdomains discovered in CT logs for this domain.</td></tr>`;
+                }
+
+            } catch (error) {
+                tbody.innerHTML = `<tr><td colspan="5" class="text-center text-danger py-4">Error executing recon: ${error.message}</td></tr>`;
+            } finally {
+                scanBtn.disabled = false;
+                scanBtn.innerHTML = `<i class="fa-solid fa-radar me-2"></i>Discover Subdomains`;
+                spinner.classList.add("d-none");
+            }
+        }
+    </script>
+</body>
+</html>
